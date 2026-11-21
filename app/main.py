@@ -16,6 +16,11 @@ from app.api.v1.obligations import router as obligations_router
 from app.api.v1.policies import router as policies_router
 from app.api.v1.policy_mappings import router as policy_mappings_router
 from app.api.v1.controls import router as controls_router
+from app.api.v1.control_tests import router as control_tests_router
+from app.api.v1.evidence import router as evidence_router
+from app.api.v1.gaps import router as gaps_router
+from app.api.v1.business_impacts import router as business_impacts_router
+
 
 
 app = FastAPI(
@@ -81,6 +86,26 @@ app.include_router(
 
 app.include_router(
     controls_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    control_tests_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    evidence_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    gaps_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    business_impacts_router,
     prefix="/api/v1"
 )
 

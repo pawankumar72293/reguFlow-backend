@@ -8,6 +8,10 @@ from app.models.obligation import Obligation
 from app.models.policy import Policy
 from app.models.policy_mapping import PolicyMapping
 from app.models.control import Control
+from app.models.control_test import ControlTest
+from app.models.evidence import Evidence
+from app.models.gap import Gap
+from app.models.business_impact import BusinessImpact
 
 from app.models.regulatory import (
     Regulator,
