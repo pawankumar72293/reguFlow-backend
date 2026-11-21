@@ -20,6 +20,10 @@ from app.api.v1.control_tests import router as control_tests_router
 from app.api.v1.evidence import router as evidence_router
 from app.api.v1.gaps import router as gaps_router
 from app.api.v1.business_impacts import router as business_impacts_router
+from app.api.v1.corrective_actions import router as corrective_actions_router
+from app.api.v1.approvals import router as approvals_router
+
+
 
 
 
@@ -106,6 +110,16 @@ app.include_router(
 
 app.include_router(
     business_impacts_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    corrective_actions_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    approvals_router,
     prefix="/api/v1"
 )
 
