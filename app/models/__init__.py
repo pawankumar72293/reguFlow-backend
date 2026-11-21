@@ -14,6 +14,9 @@ from app.models.gap import Gap
 from app.models.business_impact import BusinessImpact
 from app.models.corrective_action import CorrectiveAction
 from app.models.approval import Approval
+# from app.models.regulatory_source import RegulatorySource
+from app.models.regulatory_document import RegulatoryDocument
+# from app.models.document_version import DocumentVersion
 
 from app.models.regulatory import (
     Regulator,

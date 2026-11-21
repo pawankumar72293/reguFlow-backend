@@ -22,7 +22,9 @@ from app.api.v1.gaps import router as gaps_router
 from app.api.v1.business_impacts import router as business_impacts_router
 from app.api.v1.corrective_actions import router as corrective_actions_router
 from app.api.v1.approvals import router as approvals_router
-
+from app.api.v1.regulatory_sources import router as regulatory_sources_router
+from app.api.v1.regulatory_documents import router as regulatory_documents_router
+from app.api.v1.document_versions import router as document_versions_router
 
 
 
@@ -122,6 +124,22 @@ app.include_router(
     approvals_router,
     prefix="/api/v1"
 )
+
+app.include_router(
+    regulatory_sources_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    regulatory_documents_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    document_versions_router,
+    prefix="/api/v1"
+)
+
 
 @app.get("/")
 def home():
