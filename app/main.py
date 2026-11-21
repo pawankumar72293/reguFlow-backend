@@ -12,7 +12,10 @@ from app.api.v1.document_chunks import router as chunks_router
 from app.api.v1.embeddings import router as embeddings_router
 from app.api.v1.search import router as search_router
 from app.api.v1.rag import router as rag_router
-
+from app.api.v1.obligations import router as obligations_router
+from app.api.v1.policies import router as policies_router
+from app.api.v1.policy_mappings import router as policy_mappings_router
+from app.api.v1.controls import router as controls_router
 
 
 app = FastAPI(
@@ -59,6 +62,26 @@ app.include_router(
 app.include_router(
     rag_router,
     prefix="/api/v1",
+)
+
+app.include_router(
+    obligations_router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    policies_router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    policy_mappings_router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    controls_router,
+    prefix="/api/v1"
 )
 
 @app.get("/")
