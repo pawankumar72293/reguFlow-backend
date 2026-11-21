@@ -133,3 +133,34 @@ class DocumentVersionService:
             "total_changes": len(changes),
             "changes": changes
         }
+    
+    def analyze_version_changes(
+        self,
+        old_version_id: int,
+        new_version_id: int
+    ):
+        from app.services.gemini_service import GeminiService
+
+        # Step 1: Compare document versions
+        comparison = self.compare_versions(
+            old_version_id,
+            new_version_id
+        )
+
+        changes = comparison["changes"]
+
+        # Step 2: Send changes to Gemini
+        gemini_service = GeminiService(self.db)
+
+        analyzed_changes = (
+            gemini_service.classify_regulatory_changes(
+                changes
+            )
+        )
+
+        # Step 3: Return combined result
+        return {
+            **comparison,
+            "ai_analyzed": True,
+            "analyzed_changes": analyzed_changes
+        }

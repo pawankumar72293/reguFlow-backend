@@ -25,7 +25,7 @@ from app.api.v1.approvals import router as approvals_router
 from app.api.v1.regulatory_sources import router as regulatory_sources_router
 from app.api.v1.regulatory_documents import router as regulatory_documents_router
 from app.api.v1.document_versions import router as document_versions_router
-
+from app.api.v1 import change_detection
 
 
 

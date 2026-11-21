@@ -73,3 +73,69 @@ Only cite source IDs that are present in the material.
             raise ValueError("AI returned an empty response")
 
         return answer
+
+    
+    def classify_regulatory_changes(self, changes: list):
+        """
+        Classify regulatory document changes using Gemini AI.
+        """
+
+        if not changes:
+            return []
+
+        results = []
+
+        for change in changes:
+            prompt = f"""
+You are an expert regulatory compliance analyst.
+
+Analyze the following regulatory change.
+
+OLD TEXT:
+{change.get("old_text", "")}
+
+NEW TEXT:
+{change.get("new_text", "")}
+
+Return a JSON object with these fields:
+
+{{
+    "classification": "new_requirement | modified_requirement | removed_requirement",
+    "summary": "Short explanation of the change",
+    "compliance_impact": "low | medium | high | critical",
+    "reason": "Why this change matters",
+    "recommended_action": "What a compliance team should do"
+}}
+
+Return valid JSON only.
+"""
+
+            try:
+                response = self.model.generate_content(prompt)
+
+                import json
+                import re
+
+                response_text = response.text.strip()
+
+                response_text = re.sub(
+                    r"^```(?:json)?\s*|\s*```$",
+                    "",
+                    response_text
+                )
+
+                classification = json.loads(response_text)
+
+                results.append({
+                    **change,
+                    "ai_analysis": classification
+                })
+
+            except Exception as error:
+                results.append({
+                    **change,
+                    "ai_analysis": None,
+                    "error": str(error)
+                })
+
+        return results
