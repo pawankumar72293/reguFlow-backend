@@ -1,0 +1,66 @@
+from fastapi import FastAPI, Depends
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from fastapi.middleware.cors import CORSMiddleware
+from app.core.database import get_db
+
+from app.api.v1.auth import router as auth_router
+from app.api.v1.organizations import router as organizations_router
+from app.api.v1.regulatory import router as regulatory_router
+from app.api.v1.documents import router as documents_router
+from app.api.v1.document_chunks import router as chunks_router
+
+
+app = FastAPI(
+    title="ReguFlow API",
+    description="AI-powered Regulatory Compliance Platform",
+    version="1.0.0"
+)
+
+app.include_router(
+    auth_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    organizations_router,
+    prefix="/api/v1"
+)
+
+app.include_router(
+    regulatory_router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    documents_router,
+    prefix="/api/v1",
+)
+
+app.include_router(
+    chunks_router,
+    prefix="/api/v1",
+)
+
+@app.get("/")
+def home():
+    return {
+        "message": "Welcome to ReguFlow API",
+        "status": "success"
+    }
+
+
+@app.get("/health")
+def health_check():
+    return {
+        "status": "healthy"
+    }
+
+@app.get("/health/db")
+def health_check_db(db: Session = Depends(get_db)):
+   
+    db.execute(text("SELECT 1"))
+    return {
+        "status": "healthy",
+        "database": "connected"
+    }
