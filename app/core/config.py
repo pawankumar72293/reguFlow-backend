@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     SECRET_KEY: str
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.7-flash"
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
