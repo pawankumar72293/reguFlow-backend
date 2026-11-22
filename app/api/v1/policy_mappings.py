@@ -13,7 +13,9 @@ from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.obligation_repository import ObligationRepository
 from app.repositories.policy_repository import PolicyRepository
 from app.repositories.policy_mapping_repository import PolicyMappingRepository
-
+from app.services.policy_mapping_ai_service import (
+    PolicyMappingAIService
+)
 
 router = APIRouter(
     prefix="/policy-mappings",
@@ -176,3 +178,79 @@ def review_mapping(
         "mapping_id": mapping.id,
         "review_status": mapping.review_status,
     }
+
+@router.post("/ai-suggest")
+def ai_suggest_mapping(
+    data: MappingCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    verify_organization(
+        db,
+        data.organization_id,
+        current_user.id,
+    )
+
+    try:
+        service = PolicyMappingAIService(db)
+
+        result = service.suggest_mapping(
+            data.organization_id,
+            data.obligation_id,
+            data.policy_id,
+        )
+
+        return {
+            "success": True,
+            "message": "AI mapping suggestion generated",
+            "suggestion": result,
+        }
+
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+
+@router.post("/ai-suggest/save")
+def save_ai_mapping_suggestion(
+    data: MappingCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    verify_organization(
+        db,
+        data.organization_id,
+        current_user.id,
+    )
+
+    try:
+        service = PolicyMappingAIService(db)
+
+        suggestion = service.suggest_mapping(
+            data.organization_id,
+            data.obligation_id,
+            data.policy_id,
+        )
+
+        repository = PolicyMappingRepository(db)
+
+        existing = repository.get_all(data.organization_id)
+
+        if any(
+            item.obligation_id == data.obligation_id
+            and item.policy_id == data.policy_id
+            for item in existing
+        ):
+            raise HTTPException(409, "Mapping already exists")
+
+        mapping = repository.create(suggestion)
+
+        return {
+            "success": True,
+            "message": "AI mapping saved for human review",
+            "mapping_id": mapping.id,
+            "mapping_status": mapping.mapping_status,
+            "review_status": mapping.review_status,
+            "confidence_score": mapping.confidence_score,
+        }
+
+    except ValueError as error:
+        raise HTTPException(400, str(error))

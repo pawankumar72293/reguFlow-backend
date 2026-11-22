@@ -135,32 +135,82 @@ class DocumentVersionService:
         }
     
     def analyze_version_changes(
-        self,
-        old_version_id: int,
-        new_version_id: int
-    ):
-        from app.services.gemini_service import GeminiService
-
-        # Step 1: Compare document versions
-        comparison = self.compare_versions(
-            old_version_id,
-            new_version_id
-        )
-
-        changes = comparison["changes"]
-
-        # Step 2: Send changes to Gemini
-        gemini_service = GeminiService(self.db)
-
-        analyzed_changes = (
-            gemini_service.classify_regulatory_changes(
-                changes
+            self,
+            old_version_id: int,
+            new_version_id: int,
+            organization_id: int
+        ):
+            from app.services.gemini_service import GeminiService
+            from app.repositories.regulatory_change_repository import (
+                RegulatoryChangeRepository
             )
-        )
-
-        # Step 3: Return combined result
-        return {
-            **comparison,
-            "ai_analyzed": True,
-            "analyzed_changes": analyzed_changes
-        }
+    
+            # Compare versions
+            comparison = self.compare_versions(
+                old_version_id,
+                new_version_id
+            )
+    
+            changes = comparison["changes"]
+    
+            # AI classification
+            gemini_service = GeminiService(self.db)
+    
+            analyzed_changes = (
+                gemini_service.classify_regulatory_changes(changes)
+            )
+    
+            # Get document ID
+            document_id = comparison["document_id"]
+    
+            repository = RegulatoryChangeRepository(self.db)
+    
+            # Avoid duplicate records
+            existing = repository.get_by_versions(
+                old_version_id,
+                new_version_id
+            )
+    
+            if existing:
+                return {
+                    **comparison,
+                    "message": "Analysis already exists",
+                    "analyzed_changes": analyzed_changes
+                }
+    
+            records = []
+    
+            for index, item in enumerate(analyzed_changes):
+    
+                ai = item.get("ai_analysis") or {}
+    
+                records.append({
+                    "organization_id": organization_id,
+                    "document_id": document_id,
+                    "old_version_id": old_version_id,
+                    "new_version_id": new_version_id,
+                    "change_index": index,
+                    "change_type": item["change_type"],
+                    "old_text": item.get("old_text"),
+                    "new_text": item.get("new_text"),
+                    "classification": ai.get("classification"),
+                    "summary": ai.get("summary"),
+                    "compliance_impact": ai.get("compliance_impact"),
+                    "reason": ai.get("reason"),
+                    "recommended_action": ai.get("recommended_action")
+                })
+    
+            try:
+                repository.create_many(records)
+                self.db.commit()
+            except Exception:
+                self.db.rollback()
+                raise
+    
+            return {
+                **comparison,
+                "message": "Analysis saved successfully",
+                "analyzed_changes": analyzed_changes
+            }
+        
+    
