@@ -13,7 +13,7 @@ from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.obligation_repository import ObligationRepository
 from app.repositories.control_repository import ControlRepository
 from app.repositories.gap_repository import GapRepository
-
+from app.services.gap_detection_service import GapDetectionService
 
 router = APIRouter(
     prefix="/gaps",

@@ -18,6 +18,7 @@ from app.models.approval import Approval
 from app.models.regulatory_document import RegulatoryDocument
 # from app.models.document_version import DocumentVersion
 from app.models.regulatory_change import RegulatoryChange
+from app.models.notification import Notification
 
 from app.models.regulatory import (
     Regulator,
