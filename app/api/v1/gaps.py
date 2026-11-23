@@ -208,3 +208,41 @@ def update_gap(
         "gap_id": updated.id,
         "status": updated.status
     }
+class GapDetectionRequest(BaseModel):
+    organization_id: int
+    obligation_id: int
+
+
+@router.post("/detect")
+def detect_gaps(
+    data: GapDetectionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    organization = OrganizationRepository(db).get_for_user(
+        data.organization_id,
+        current_user.id,
+    )
+
+    if not organization:
+        raise HTTPException(404, "Organization not found")
+
+    obligation = ObligationRepository(db).get_by_id(
+        data.obligation_id,
+        data.organization_id,
+    )
+
+    if not obligation:
+        raise HTTPException(404, "Obligation not found")
+
+    try:
+        result = GapDetectionService(db).detect(
+            organization_id=data.organization_id,
+            obligation_id=data.obligation_id,
+            user_id=current_user.id,
+        )
+
+        return result
+
+    except ValueError as error:
+        raise HTTPException(400, str(error))
