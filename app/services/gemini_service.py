@@ -111,7 +111,10 @@ Return valid JSON only.
 """
 
             try:
-                response = self.model.generate_content(prompt)
+                response = self.client.models.generate_content(
+                    model=self.model,
+                    contents=prompt
+                )
 
                 import json
                 import re
