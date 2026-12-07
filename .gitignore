@@ -35,15 +35,11 @@ env.bak/
 venv.bak/
 
 # Environment Variables
-.env
-.env.local
 .env.*.local
 !.env.example
 storage/
-.env
 
 # IDEs & Editors
-.vscode/
 .idea/
 *.swp
 *.swo
@@ -69,3 +65,5 @@ logs/
 .DS_Store
 Thumbs.db
 
+config.bat
+node_modules

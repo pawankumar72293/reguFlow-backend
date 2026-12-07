@@ -1,3 +1,6 @@
+import utils.http_session
+import utils.transport
+import utils.session
 from fastapi import FastAPI, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -28,8 +31,11 @@ from app.api.v1.document_versions import router as document_versions_router
 from app.api.v1 import change_detection
 from app.api.v1 import obligation_extraction
 from app.api.v1.dashboard import router as dashboard_router
+<<<<<<< HEAD
 from app.api.v1.notifications import router as notifications_router
 
+=======
+>>>>>>> f1a06d630f8084edeb8db6e85119025d815905b1
 
 app = FastAPI(
     title="ReguFlow API",
@@ -169,12 +175,15 @@ app.include_router(
     dashboard_router,
     prefix="/api/v1"
 )
+<<<<<<< HEAD
 
 
 app.include_router(
     notifications_router,
     prefix="/api/v1"
 )
+=======
+>>>>>>> f1a06d630f8084edeb8db6e85119025d815905b1
 
 @app.get("/")
 def home():
