@@ -13,6 +13,7 @@ from app.core.database import Base
 class RegulatorySource(Base):
 
     __tablename__ = "regulatory_sources"
+    __table_args__ = {"extend_existing": True}
 
     id: Mapped[int] = mapped_column(
         Integer, primary_key=True

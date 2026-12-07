@@ -20,6 +20,7 @@ class DocumentVersion(Base):
             "version_number",
             name="uq_document_version_number"
         ),
+        {"extend_existing": True},
     )
 
     id: Mapped[int] = mapped_column(
