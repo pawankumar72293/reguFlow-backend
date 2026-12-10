@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager
+
 import utils.http_session
 import utils.transport
 import utils.session
@@ -5,7 +8,8 @@ from fastapi import FastAPI, Depends
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from fastapi.middleware.cors import CORSMiddleware
-from app.core.database import get_db
+from app.core.config import settings
+from app.core.database import get_db, session_local
 
 from app.api.v1.auth import router as auth_router
 from app.api.v1.organizations import router as organizations_router
@@ -31,16 +35,56 @@ from app.api.v1.document_versions import router as document_versions_router
 from app.api.v1 import change_detection
 from app.api.v1 import obligation_extraction
 from app.api.v1.dashboard import router as dashboard_router
-<<<<<<< HEAD
 from app.api.v1.notifications import router as notifications_router
 
-=======
->>>>>>> f1a06d630f8084edeb8db6e85119025d815905b1
+
+def _run_scheduled_monitoring_tick():
+    from app.services.regulatory_monitoring_service import RegulatoryMonitoringService
+
+    db = session_local()
+    try:
+        RegulatoryMonitoringService(db).run_due_checks()
+    finally:
+        db.close()
+
+
+async def _regulatory_monitor_loop(stop_event: asyncio.Event):
+    interval = max(30, int(settings.MONITOR_TICK_SECONDS or 300))
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+            break
+        except asyncio.TimeoutError:
+            try:
+                await asyncio.to_thread(_run_scheduled_monitoring_tick)
+            except Exception:
+                # Keep background monitor alive if an external source or DB check fails.
+                pass
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop_event = asyncio.Event()
+    monitor_task = None
+    if settings.ENABLE_REGULATORY_SCHEDULER:
+        monitor_task = asyncio.create_task(_regulatory_monitor_loop(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if monitor_task is not None:
+            monitor_task.cancel()
+            try:
+                await monitor_task
+            except asyncio.CancelledError:
+                pass
+
 
 app = FastAPI(
     title="ReguFlow API",
     description="AI-powered Regulatory Compliance Platform",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Enable CORS for frontend integration
@@ -175,15 +219,10 @@ app.include_router(
     dashboard_router,
     prefix="/api/v1"
 )
-<<<<<<< HEAD
-
-
 app.include_router(
     notifications_router,
     prefix="/api/v1"
 )
-=======
->>>>>>> f1a06d630f8084edeb8db6e85119025d815905b1
 
 @app.get("/")
 def home():

@@ -142,3 +142,53 @@ Return valid JSON only.
                 })
 
         return results
+
+    def analyze_visual_page(self, image_bytes: bytes, page_number: int) -> dict:
+        """
+        Transcribe text, tables, and chart/diagram content from a PDF page image.
+        Flags low-confidence or ambiguous visuals for manual compliance review.
+        """
+        from google.genai import types
+
+        if not image_bytes:
+            return {"text": "", "confident": False, "reason": "Empty image payload"}
+
+        prompt = (
+            f"Analyze PDF page {page_number}. Transcribe all visible regulatory text, "
+            f"format tables as Markdown tables, and describe key values/labels in any "
+            f"charts, graphs, or diagrams. Never invent unseen figures. "
+            f"If the page is completely blank return EMPTY. "
+            f"If a chart, diagram, or scan is blurry or cannot be interpreted with high confidence, "
+            f"prefix your response with [MANUAL_REVIEW_NEEDED]."
+        )
+
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=[
+                types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
+                prompt,
+            ],
+        )
+
+        raw = (response.text or "").strip()
+        if not raw or raw.upper() == "EMPTY":
+            return {"text": "", "confident": True, "reason": None}
+
+        needs_review = raw.startswith("[MANUAL_REVIEW_NEEDED]")
+        cleaned = raw.replace("[MANUAL_REVIEW_NEEDED]", "", 1).strip()
+        return {
+            "text": cleaned,
+            "confident": not needs_review,
+            "reason": (
+                f"Page {page_number} visual/diagram could not be interpreted with high confidence."
+                if needs_review
+                else None
+            ),
+        }
+
+    def extract_text_from_image(self, image_bytes: bytes, page_number: int) -> str:
+        """
+        Backward-compatible wrapper returning extracted text from a rendered PDF page.
+        """
+        result = self.analyze_visual_page(image_bytes, page_number)
+        return result.get("text", "")

@@ -19,7 +19,7 @@ class DocumentVersionService:
         self.version_repo = DocumentVersionRepository(db)
         self.document_repo = RegulatoryDocumentRepository(db)
 
-    def save_version(self, document_id, new_content):
+    def save_version(self, document_id, new_content, content_hash: str | None = None):
 
         document = self.db.get(
             __import__(
@@ -32,13 +32,13 @@ class DocumentVersionService:
         if not document:
             raise ValueError("Document not found")
 
-        content_hash = hashlib.sha256(
+        resolved_hash = content_hash or hashlib.sha256(
             new_content.encode("utf-8")
         ).hexdigest()
 
         latest = self.version_repo.get_latest(document_id)
 
-        if latest and latest.content_hash == content_hash:
+        if latest and latest.content_hash == resolved_hash:
             return {
                 "message": "No changes detected",
                 "change_type": "unchanged",
@@ -56,12 +56,12 @@ class DocumentVersionService:
             "document_id": document_id,
             "version_number": version_number,
             "content": new_content,
-            "content_hash": content_hash,
+            "content_hash": resolved_hash,
             "change_type": change_type
         })
 
         document.content = new_content
-        document.content_hash = content_hash
+        document.content_hash = resolved_hash
 
         self.db.commit()
         self.db.refresh(version)
@@ -153,12 +153,16 @@ class DocumentVersionService:
     
             changes = comparison["changes"]
     
-            # AI classification
-            gemini_service = GeminiService(self.db)
-    
-            analyzed_changes = (
-                gemini_service.classify_regulatory_changes(changes)
-            )
+            # AI classification (falls back cleanly when Gemini API key is absent)
+            analyzed_changes = changes
+            try:
+                gemini_service = GeminiService()
+                analyzed_changes = gemini_service.classify_regulatory_changes(changes)
+            except Exception:
+                analyzed_changes = [
+                    {**change, "ai_analysis": None}
+                    for change in changes
+                ]
     
             # Get document ID
             document_id = comparison["document_id"]

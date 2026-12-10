@@ -52,7 +52,13 @@ async def upload_document(
 ):
     verify_organization(db, organization_id, current_user.id)
 
-    if file.content_type != "application/pdf":
+    filename = (file.filename or "document.pdf").strip()
+    content_type = (file.content_type or "").lower()
+    allowed_types = {"application/pdf", "application/x-pdf"}
+
+    if content_type not in allowed_types and not (
+        content_type == "application/octet-stream" and filename.lower().endswith(".pdf")
+    ):
         raise HTTPException(400, "Only PDF files are allowed")
 
     max_size = settings.MAX_DOCUMENT_SIZE_MB * 1024 * 1024

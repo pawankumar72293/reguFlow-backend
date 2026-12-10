@@ -1,4 +1,3 @@
-
 import hashlib
 import uuid
 from pathlib import Path
@@ -8,6 +7,7 @@ import fitz
 from app.core.config import settings
 from app.models.document import Document
 from app.repositories.document_repository import DocumentRepository
+from app.services.pdf_analyzer import analyze_pdf_document
 
 
 class DocumentService:
@@ -35,10 +35,23 @@ class DocumentService:
         checksum = hashlib.sha256(file_bytes).hexdigest()
 
         try:
-            # Validate PDF before storing it.
             with fitz.open(stream=file_bytes, filetype="pdf") as pdf:
+                if getattr(pdf, "needs_pass", False):
+                    raise ValueError("Password-protected or encrypted PDFs are not supported")
+
                 if pdf.page_count == 0:
                     raise ValueError("PDF has no pages")
+
+                readable_pages = 0
+                for idx in range(pdf.page_count):
+                    try:
+                        _ = pdf[idx]
+                        readable_pages += 1
+                    except Exception:
+                        continue
+
+                if readable_pages == 0:
+                    raise ValueError("PDF is completely corrupted and has no readable pages")
 
             file_path.write_bytes(file_bytes)
 
@@ -56,45 +69,65 @@ class DocumentService:
 
             return self.repository.create(document, storage_key)
 
-        except Exception:
+        except ValueError:
             file_path.unlink(missing_ok=True)
             raise
+        except Exception as error:
+            file_path.unlink(missing_ok=True)
+            raise ValueError(f"Invalid or corrupted PDF file: {error}") from error
 
     def extract_text(self, document):
 
-        file_path = Path(settings.DOCUMENT_STORAGE_PATH) / document.storage_key
+        storage_root = Path(settings.DOCUMENT_STORAGE_PATH)
+        file_path = storage_root / document.storage_key
 
         if not file_path.is_file():
             raise ValueError("Stored document file not found")
 
+        assets_dir = storage_root / "assets" / Path(document.storage_key).stem
+
         try:
-            with fitz.open(file_path) as pdf:
-                pages = []
+            analysis = analyze_pdf_document(
+                file_path=file_path,
+                assets_dir=assets_dir,
+            )
 
-                for page in pdf:
-                    pages.append(page.get_text())
-
-                extracted_text = "\n".join(pages).strip()
-
+            extracted_text = analysis["extracted_text"]
             if not extracted_text:
                 self.repository.update_status(document, "extraction_failed")
+                reasons = []
+                if analysis["blank_pages"]:
+                    reasons.append(f"blank: {len(analysis['blank_pages'])}")
+                if analysis["corrupt_pages"]:
+                    reasons.append(f"corrupt: {len(analysis['corrupt_pages'])}")
+                if analysis["skipped_image_pages"]:
+                    reasons.append(
+                        f"image/scanned requiring OCR: {len(analysis['skipped_image_pages'])}"
+                    )
+                detail = ", ".join(reasons) if reasons else "no readable text found"
                 raise ValueError(
-                    "No text found. This may be a scanned PDF requiring OCR."
+                    f"Could not extract readable text from any of the {analysis['total_pages']} pages ({detail})."
                 )
 
             self.repository.update_status(
                 document,
                 "extracted",
-                extracted_text
+                extracted_text,
             )
+
+            document.extraction_report = {
+                key: value
+                for key, value in analysis.items()
+                if key != "extracted_text"
+            }
 
             return document
 
         except ValueError:
             raise
-        except Exception:
+        except Exception as error:
             self.repository.update_status(document, "extraction_failed")
-            raise ValueError("PDF text extraction failed")
+            raise ValueError(f"PDF text extraction failed: {error}") from error
 
     def delete_document(self, document):
 

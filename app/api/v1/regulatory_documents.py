@@ -1,22 +1,21 @@
+import json
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
 from app.api.dependencies import get_current_user
+from app.core.database import get_db
 from app.models.user import User
-
 from app.repositories.organization_repository import OrganizationRepository
-from app.repositories.regulatory_source_repository import RegulatorySourceRepository
 from app.repositories.regulatory_document_repository import RegulatoryDocumentRepository
-
-from app.services.regulatory_fetcher import RegulatoryFetcher
-
+from app.repositories.regulatory_source_repository import RegulatorySourceRepository
+from app.services.regulatory_monitoring_service import RegulatoryMonitoringService
 
 router = APIRouter(
     prefix="/regulatory-documents",
-    tags=["Regulatory Documents"]
+    tags=["Regulatory Documents"],
 )
 
 
@@ -26,14 +25,13 @@ class DocumentFetchRequest(BaseModel):
     source_id: int
     document_url: HttpUrl
     title: str = Field(min_length=3, max_length=500)
+    external_doc_id: str | None = Field(default=None, max_length=255)
 
 
 def verify_org(db, organization_id, user_id):
-
     organization = OrganizationRepository(db).get_for_user(
         organization_id, user_id
     )
-
     if not organization:
         raise HTTPException(404, "Organization not found")
 
@@ -42,21 +40,17 @@ def verify_org(db, organization_id, user_id):
 def fetch_document(
     data: DocumentFetchRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-
     verify_org(db, data.organization_id, current_user.id)
 
     source = RegulatorySourceRepository(db).get_by_id(
         data.source_id,
-        data.organization_id
+        data.organization_id,
     )
 
     if not source or not source.is_active:
         raise HTTPException(404, "Active regulatory source not found")
-
-    # Only fetch documents belonging to the registered source domain.
-    from urllib.parse import urlparse
 
     source_host = urlparse(source.source_url).hostname
     document_host = urlparse(str(data.document_url)).hostname
@@ -64,48 +58,36 @@ def fetch_document(
     if not source_host or source_host != document_host:
         raise HTTPException(
             400,
-            "Document URL must belong to the registered source domain"
+            "Document URL must belong to the registered source domain",
         )
 
     try:
-        result = RegulatoryFetcher().fetch_url(
-            str(data.document_url)
+        outcome = RegulatoryMonitoringService(db).ingest_or_update_document(
+            organization_id=data.organization_id,
+            source_id=data.source_id,
+            user_id=current_user.id,
+            title=data.title,
+            document_url=str(data.document_url),
+            external_doc_id=data.external_doc_id,
         )
     except Exception:
-        raise HTTPException(
-            502,
-            "Unable to fetch regulatory document"
-        )
+        raise HTTPException(502, "Unable to fetch regulatory document")
 
-    repository = RegulatoryDocumentRepository(db)
-
-    existing = repository.find_by_hash(
-        result["content_hash"],
-        data.organization_id
-    )
-
-    if existing:
+    if outcome["status"] == "unchanged":
         return {
-            "message": "Document already exists",
-            "document_id": existing.id,
-            "duplicate": True
+            "message": "Document already exists (content unchanged)",
+            **outcome,
         }
 
-    document = repository.create({
-        "organization_id": data.organization_id,
-        "source_id": data.source_id,
-        "title": data.title,
-        "document_url": result["url"],
-        "document_type": result["document_type"],
-        "content": result["content"],
-        "content_hash": result["content_hash"]
-    })
+    if outcome["status"] == "updated":
+        return {
+            "message": "Document update detected and new version saved",
+            **outcome,
+        }
 
     return {
         "message": "Document fetched and saved",
-        "document_id": document.id,
-        "document_type": document.document_type,
-        "duplicate": False
+        **outcome,
     }
 
 
@@ -113,14 +95,11 @@ def fetch_document(
 def list_documents(
     organization_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-
     verify_org(db, organization_id, current_user.id)
 
-    documents = RegulatoryDocumentRepository(db).get_all(
-        organization_id
-    )
+    documents = RegulatoryDocumentRepository(db).get_all(organization_id)
 
     return {
         "total": len(documents),
@@ -128,13 +107,18 @@ def list_documents(
             {
                 "id": d.id,
                 "source_id": d.source_id,
+                "external_doc_id": d.external_doc_id,
                 "title": d.title,
                 "document_url": d.document_url,
                 "document_type": d.document_type,
-                "fetched_at": d.fetched_at
+                "content_hash": d.content_hash,
+                "version_number": d.version_number,
+                "manual_review_required": d.manual_review_required,
+                "review_reason": d.review_reason,
+                "fetched_at": d.fetched_at,
             }
             for d in documents
-        ]
+        ],
     }
 
 
@@ -143,25 +127,36 @@ def get_document(
     document_id: int,
     organization_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-
     verify_org(db, organization_id, current_user.id)
 
     document = RegulatoryDocumentRepository(db).get_by_id(
         document_id, organization_id
     )
-
     if not document:
         raise HTTPException(404, "Document not found")
+
+    parsed_assets = None
+    if document.extracted_assets:
+        try:
+            parsed_assets = json.loads(document.extracted_assets)
+        except Exception:
+            parsed_assets = None
 
     return {
         "id": document.id,
         "source_id": document.source_id,
+        "external_doc_id": document.external_doc_id,
         "title": document.title,
         "document_url": document.document_url,
         "document_type": document.document_type,
+        "storage_key": document.storage_key,
         "content": document.content,
         "content_hash": document.content_hash,
-        "fetched_at": document.fetched_at
+        "version_number": document.version_number,
+        "manual_review_required": document.manual_review_required,
+        "review_reason": document.review_reason,
+        "extracted_assets": parsed_assets,
+        "fetched_at": document.fetched_at,
     }

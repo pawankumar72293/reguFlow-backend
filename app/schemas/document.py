@@ -14,6 +14,7 @@ class DocumentResponse(BaseModel):
     checksum: str
     status: str
     created_at: datetime
+    extraction_report: dict | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
