@@ -9,10 +9,12 @@ from app.core.database import get_db
 from app.api.dependencies import get_current_user
 from app.models.user import User
 
+from app.repositories.audit_log_repository import AuditLogRepository
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.obligation_repository import ObligationRepository
 from app.repositories.policy_repository import PolicyRepository
 from app.repositories.policy_mapping_repository import PolicyMappingRepository
+from app.services.gemini_service import GeminiRateLimitError, GeminiService
 from app.services.policy_mapping_ai_service import (
     PolicyMappingAIService
 )
@@ -134,6 +136,7 @@ def list_mappings(
                 "mapping_status": item.mapping_status,
                 "rationale": item.rationale,
                 "review_status": item.review_status,
+                "suggested_amendment": item.suggested_amendment,
             }
             for item in mappings
         ],
@@ -173,10 +176,97 @@ def review_mapping(
         },
     )
 
+    AuditLogRepository(db).record(
+        organization_id=organization_id,
+        user_id=current_user.id,
+        actor_name=current_user.full_name or current_user.email,
+        actor_role="Compliance Reviewer",
+        action=f"Policy Mapping {data.review_status.title()}",
+        resource_type="PolicyMapping",
+        resource_id=mapping.id,
+        resource_name=f"Mapping #{mapping.id} (Obligation #{mapping.obligation_id})",
+        details=f"Mapping review status updated to {mapping.review_status}.",
+    )
+
     return {
         "message": "Mapping review updated",
         "mapping_id": mapping.id,
         "review_status": mapping.review_status,
+    }
+
+
+@router.post("/{mapping_id}/suggest-amendment")
+def suggest_policy_amendment(
+    mapping_id: int,
+    organization_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    verify_organization(db, organization_id, current_user.id)
+
+    repository = PolicyMappingRepository(db)
+    mapping = repository.get_by_id(mapping_id, organization_id)
+    if not mapping:
+        raise HTTPException(404, "Mapping not found")
+
+    obligation = ObligationRepository(db).get_by_id(
+        mapping.obligation_id, organization_id
+    )
+    policy = PolicyRepository(db).get_by_id(mapping.policy_id, organization_id)
+    if not obligation or not policy:
+        raise HTTPException(404, "Linked obligation or policy not found")
+
+    prompt = f"""You are a senior regulatory compliance legal policy writer.
+
+A compliance obligation is currently mapped with status "{mapping.mapping_status}" against an internal company policy.
+Draft a clear, enforceable policy clause amendment (redline text) that closes any coverage gap without inventing external laws.
+
+OBLIGATION TITLE: {obligation.title}
+OBLIGATION REQUIREMENT: {obligation.description}
+STATUTORY QUOTE: {obligation.exact_source_text}
+
+INTERNAL POLICY ({policy.name}, v{policy.version}):
+{policy.content or policy.description or "No body text provided."}
+
+GAP / RATIONALE:
+{mapping.rationale or "None specified."}
+
+Return plain professional text containing:
+1. Summary of Policy Gap
+2. Recommended Clause Addition / Replacement Text (ready to paste into the policy)
+"""
+
+    try:
+        draft = GeminiService().generate_raw(prompt, json_mode=False)
+    except GeminiRateLimitError as error:
+        headers = (
+            {"Retry-After": str(error.retry_after_seconds)}
+            if error.retry_after_seconds
+            else None
+        )
+        raise HTTPException(429, str(error), headers=headers)
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+
+    mapping = repository.update(mapping, {"suggested_amendment": draft})
+
+    AuditLogRepository(db).record(
+        organization_id=organization_id,
+        user_id=current_user.id,
+        actor_name=current_user.full_name or current_user.email,
+        actor_role="AI Policy Drafting",
+        action="Policy Amendment Drafted",
+        resource_type="Policy",
+        resource_id=policy.id,
+        resource_name=policy.name,
+        details=f"Drafted AI policy redline for Obligation #{obligation.id}.",
+    )
+
+    return {
+        "mapping_id": mapping.id,
+        "policy_id": policy.id,
+        "obligation_id": obligation.id,
+        "suggested_amendment": mapping.suggested_amendment,
     }
 
 @router.post("/ai-suggest")

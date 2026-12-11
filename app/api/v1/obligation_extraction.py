@@ -11,6 +11,8 @@ from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.regulatory_document_repository import (
     RegulatoryDocumentRepository
 )
+from app.repositories.audit_log_repository import AuditLogRepository
+from app.services.gemini_service import GeminiRateLimitError
 from app.services.obligation_extraction_service import (
     ObligationExtractionService
 )
@@ -58,8 +60,21 @@ def extract_obligations(
     try:
         service = ObligationExtractionService(db)
 
-        result = service.extract_obligations(
-            data.document_id
+        result = service.extract_from_regulatory_document(
+            data.document_id,
+            data.organization_id,
+        )
+
+        AuditLogRepository(db).record(
+            organization_id=data.organization_id,
+            user_id=current_user.id,
+            actor_name=current_user.full_name or current_user.email,
+            actor_role="Compliance Analyst",
+            action="Obligations Extracted (Gov Feed)",
+            resource_type="RegulatoryDocument",
+            resource_id=document.id,
+            resource_name=document.title,
+            details=f"Extracted {result.get('total_obligations', 0)} obligation(s).",
         )
 
         return {
@@ -67,6 +82,14 @@ def extract_obligations(
             "document_id": data.document_id,
             "result": result
         }
+
+    except GeminiRateLimitError as error:
+        headers = (
+            {"Retry-After": str(error.retry_after_seconds)}
+            if error.retry_after_seconds
+            else None
+        )
+        raise HTTPException(429, str(error), headers=headers)
 
     except ValueError as error:
         raise HTTPException(400, str(error))

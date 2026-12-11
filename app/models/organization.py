@@ -24,6 +24,7 @@ class Organization(Base):
     )
     industry: Mapped[str | None] = mapped_column(String(100), nullable=True)
     country: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    regulated_scope: Mapped[str | None] = mapped_column(String(2000), nullable=True)
 
     created_by_user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"),

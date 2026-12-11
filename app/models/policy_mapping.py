@@ -67,6 +67,11 @@ class PolicyMapping(Base):
         nullable=True,
     )
 
+    suggested_amendment: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
     confidence_score: Mapped[float | None] = mapped_column(
         Float,
         nullable=True,
