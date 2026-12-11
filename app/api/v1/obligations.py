@@ -10,6 +10,7 @@ from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.document_repository import DocumentRepository
 from app.repositories.obligation_repository import ObligationRepository
 
+from app.services.gemini_service import GeminiRateLimitError
 from app.services.obligation_extraction_service import (
     ObligationExtractionService,
 )
@@ -50,6 +51,14 @@ def extract_obligations(
             document_id,
             organization_id,
         )
+
+    except GeminiRateLimitError as error:
+        headers = (
+            {"Retry-After": str(error.retry_after_seconds)}
+            if error.retry_after_seconds
+            else None
+        )
+        raise HTTPException(429, str(error), headers=headers)
 
     except ValueError as error:
         raise HTTPException(400, str(error))

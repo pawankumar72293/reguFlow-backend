@@ -115,6 +115,7 @@ def list_documents(
                 "version_number": d.version_number,
                 "manual_review_required": d.manual_review_required,
                 "review_reason": d.review_reason,
+                "summary": " ".join((d.content or "").split())[:260],
                 "fetched_at": d.fetched_at,
             }
             for d in documents

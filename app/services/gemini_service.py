@@ -1,7 +1,31 @@
 
+import json
+import re
+
 from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
 
 from app.core.config import settings
+
+
+class GeminiRateLimitError(RuntimeError):
+    """Raised when Gemini API returns 429 RESOURCE_EXHAUSTED / quota limits."""
+
+    def __init__(self, message: str, retry_after_seconds: int | None = None):
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+def _parse_retry_delay_seconds(error_msg: str) -> int | None:
+    match = re.search(r"retry(?:Delay| in)\s*[:='\"]*\s*(\d+(?:\.\d+)?)\s*s", error_msg, re.IGNORECASE)
+    if not match:
+        return None
+    try:
+        return max(1, int(float(match.group(1)) + 0.99))
+    except ValueError:
+        return None
+
 
 class GeminiService:
 
@@ -15,6 +39,41 @@ class GeminiService:
         )
 
         self.model = settings.gemini_model
+
+    def _generate_content_safe(self, contents, config=None):
+        try:
+            return self.client.models.generate_content(
+                model=self.model,
+                contents=contents,
+                config=config,
+            )
+        except genai_errors.APIError as error:
+            msg = str(error)
+            status_code = getattr(error, "code", None)
+            if status_code == 429 or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+                retry_after = _parse_retry_delay_seconds(msg)
+                wait_hint = f" Please retry in {retry_after}s." if retry_after else " Please retry shortly."
+                raise GeminiRateLimitError(
+                    f"Gemini API quota or rate limit exceeded for {self.model}.{wait_hint}",
+                    retry_after_seconds=retry_after,
+                ) from error
+            raise ValueError(f"Gemini API error: {msg}") from error
+
+    def generate_raw(self, prompt: str, json_mode: bool = False) -> str:
+        """Send a direct prompt without Q&A wrapping (ideal for structured JSON pipelines)."""
+        if not prompt.strip():
+            raise ValueError("Prompt cannot be empty")
+
+        config = (
+            types.GenerateContentConfig(response_mime_type="application/json")
+            if json_mode
+            else None
+        )
+        response = self._generate_content_safe(contents=prompt, config=config)
+        answer = (response.text or "").strip()
+        if not answer:
+            raise ValueError("AI returned an empty response")
+        return answer
 
     def generate_answer(self, question: str, context: str):
 
@@ -62,10 +121,7 @@ Provide your answer in this structure:
 Only cite source IDs that are present in the material.
 """
 
-        response = self.client.models.generate_content(
-            model=self.model,
-            contents=prompt,
-        )
+        response = self._generate_content_safe(contents=prompt)
 
         answer = response.text
 
@@ -162,8 +218,7 @@ Return valid JSON only.
             f"prefix your response with [MANUAL_REVIEW_NEEDED]."
         )
 
-        response = self.client.models.generate_content(
-            model=self.model,
+        response = self._generate_content_safe(
             contents=[
                 types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
                 prompt,

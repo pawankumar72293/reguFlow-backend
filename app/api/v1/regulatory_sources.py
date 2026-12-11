@@ -2,10 +2,15 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, HttpUrl
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.core.database import get_db
+from app.models.document_version import DocumentVersion
+from app.models.regulatory import RegulatoryUpdate
+from app.models.regulatory_change import RegulatoryChange
+from app.models.regulatory_document import RegulatoryDocument
 from app.models.user import User
 from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.regulatory_source_repository import RegulatorySourceRepository
@@ -96,6 +101,13 @@ def create_source(
     verify_org(db, data.organization_id, current_user.id)
 
     repository = RegulatorySourceRepository(db)
+    source_url_str = str(data.source_url)
+    if repository.get_by_url(source_url_str, data.organization_id):
+        raise HTTPException(
+            409,
+            "A regulatory monitoring source with this URL is already registered.",
+        )
+
     now = datetime.now(timezone.utc)
 
     source = repository.create(
@@ -219,3 +231,53 @@ def check_source_now(
         raise HTTPException(404, "Source not found")
 
     return RegulatoryMonitoringService(db).check_source(source)
+
+
+@router.delete("/{source_id}")
+def delete_source(
+    source_id: int,
+    organization_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    verify_org(db, organization_id, current_user.id)
+
+    repository = RegulatorySourceRepository(db)
+    source = repository.get_by_id(source_id, organization_id)
+    if not source:
+        raise HTTPException(404, "Source not found")
+
+    db.execute(
+        update(RegulatoryUpdate)
+        .where(RegulatoryUpdate.source_id == source.id)
+        .values(source_id=None)
+    )
+
+    doc_ids = list(
+        db.scalars(
+            select(RegulatoryDocument.id).where(
+                RegulatoryDocument.source_id == source.id,
+                RegulatoryDocument.organization_id == organization_id,
+            )
+        ).all()
+    )
+
+    if doc_ids:
+        db.execute(
+            delete(RegulatoryChange).where(RegulatoryChange.document_id.in_(doc_ids))
+        )
+        db.execute(
+            delete(DocumentVersion).where(DocumentVersion.document_id.in_(doc_ids))
+        )
+        db.execute(
+            delete(RegulatoryDocument).where(RegulatoryDocument.id.in_(doc_ids))
+        )
+
+    db.delete(source)
+    db.commit()
+
+    return {
+        "message": "Regulatory source deleted",
+        "source_id": source_id,
+        "deleted_documents": len(doc_ids),
+    }
