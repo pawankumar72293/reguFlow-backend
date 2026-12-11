@@ -29,15 +29,21 @@ class Obligation(Base):
         index=True,
     )
 
-    document_id: Mapped[int] = mapped_column(
+    document_id: Mapped[int | None] = mapped_column(
         ForeignKey("documents.id"),
-        nullable=False,
+        nullable=True,
         index=True,
     )
 
-    source_chunk_id: Mapped[int] = mapped_column(
+    regulatory_document_id: Mapped[int | None] = mapped_column(
+        ForeignKey("regulatory_documents.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    source_chunk_id: Mapped[int | None] = mapped_column(
         ForeignKey("document_chunks.id"),
-        nullable=False,
+        nullable=True,
     )
 
     title: Mapped[str] = mapped_column(
@@ -105,5 +111,40 @@ class Obligation(Base):
 
     effective_date_text: Mapped[str | None] = mapped_column(
         String(255),
+        nullable=True,
+    )
+
+    regulator_code: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    jurisdiction: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+    )
+
+    source_reference_label: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
+    ai_explanation: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    review_comment: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    reviewed_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
         nullable=True,
     )

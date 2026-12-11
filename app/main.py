@@ -33,6 +33,8 @@ from app.api.v1 import change_detection
 from app.api.v1 import obligation_extraction
 from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.notifications import router as notifications_router
+from app.api.v1.audit_logs import router as audit_logs_router
+from app.api.v1.reports import router as reports_router
 
 
 def _run_scheduled_monitoring_tick():
@@ -218,6 +220,14 @@ app.include_router(
 )
 app.include_router(
     notifications_router,
+    prefix="/api/v1"
+)
+app.include_router(
+    audit_logs_router,
+    prefix="/api/v1"
+)
+app.include_router(
+    reports_router,
     prefix="/api/v1"
 )
 

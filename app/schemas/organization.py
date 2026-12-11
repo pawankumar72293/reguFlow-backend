@@ -7,12 +7,14 @@ class OrganizationCreate(BaseModel):
     name: str = Field(min_length=2, max_length=150)
     industry: str | None = Field(default=None, max_length=100)
     country: str | None = Field(default=None, max_length=100)
+    regulated_scope: str | None = Field(default=None, max_length=2000)
 
 
 class OrganizationUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=150)
     industry: str | None = Field(default=None, max_length=100)
     country: str | None = Field(default=None, max_length=100)
+    regulated_scope: str | None = Field(default=None, max_length=2000)
 
 
 class OrganizationResponse(BaseModel):
@@ -21,6 +23,7 @@ class OrganizationResponse(BaseModel):
     slug: str
     industry: str | None
     country: str | None
+    regulated_scope: str | None = None
     created_by_user_id: int
     created_at: datetime
     updated_at: datetime
