@@ -3,9 +3,12 @@ import json
 import re
 
 from app.services.gemini_service import GeminiService
+from app.repositories.audit_log_repository import AuditLogRepository
 from app.repositories.obligation_repository import ObligationRepository
 from app.repositories.control_repository import ControlRepository
 from app.repositories.gap_repository import GapRepository
+from app.repositories.policy_mapping_repository import PolicyMappingRepository
+from app.repositories.policy_repository import PolicyRepository
 
 
 class GapDetectionService:
@@ -17,6 +20,8 @@ class GapDetectionService:
         self.obligation_repo = ObligationRepository(db)
         self.control_repo = ControlRepository(db)
         self.gap_repo = GapRepository(db)
+        self.mapping_repo = PolicyMappingRepository(db)
+        self.policy_repo = PolicyRepository(db)
 
     def detect(
         self,
@@ -36,6 +41,25 @@ class GapDetectionService:
         controls = self.control_repo.get_all(
             organization_id
         )
+
+        mappings = [
+            m
+            for m in self.mapping_repo.get_all(organization_id)
+            if m.obligation_id == obligation_id
+        ]
+        policies_by_id = {
+            p.id: p for p in self.policy_repo.get_all(organization_id)
+        }
+
+        if not mappings:
+            policies_context = "No internal policy mapped to this obligation yet."
+        else:
+            policies_context = "\n".join(
+                [
+                    f"Policy: {policies_by_id[m.policy_id].name if m.policy_id in policies_by_id else f'#{m.policy_id}'} | Mapping Status: {m.mapping_status} | Review: {m.review_status} | Rationale: {m.rationale or ''}"
+                    for m in mappings
+                ]
+            )
 
         if not controls:
             controls_context = "No existing controls found."
@@ -65,11 +89,15 @@ Title: {obligation.title}
 Description: {obligation.description}
 Source: {obligation.exact_source_text}
 
+MAPPED INTERNAL POLICIES:
+
+{policies_context}
+
 EXISTING COMPANY CONTROLS:
 
 {controls_context}
 
-Analyze whether existing controls adequately address
+Analyze whether existing policies and controls adequately address
 the regulatory obligation.
 
 Return ONLY valid JSON:
@@ -94,9 +122,9 @@ Rules:
 7. Never invent regulatory requirements.
 """
 
-        answer = self.gemini.generate_answer(
-            question="Analyze regulatory compliance gaps.",
-            context=prompt,
+        answer = self.gemini.generate_raw(
+            prompt,
+            json_mode=True,
         )
 
         cleaned = re.sub(
@@ -109,7 +137,13 @@ Rules:
         try:
             result = json.loads(cleaned)
         except json.JSONDecodeError:
-            raise ValueError("Invalid AI gap analysis JSON")
+            obj_match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+            if not obj_match:
+                raise ValueError("Invalid AI gap analysis JSON")
+            try:
+                result = json.loads(obj_match.group(0))
+            except json.JSONDecodeError:
+                raise ValueError("Invalid AI gap analysis JSON")
 
         if not isinstance(result.get("has_gap"), bool):
             raise ValueError("Invalid has_gap value")
@@ -162,6 +196,18 @@ Rules:
             ),
             "identified_by": user_id,
         })
+
+        AuditLogRepository(self.db).record(
+            organization_id=organization_id,
+            user_id=user_id,
+            actor_name="ReguFlow AI Gap Engine",
+            actor_role="AI Compliance Analysis",
+            action="Compliance Gap Detected",
+            resource_type="Gap",
+            resource_id=gap.id,
+            resource_name=gap.title,
+            details=f"Detected {gap.severity} gap for Obligation #{obligation_id}.",
+        )
 
         return {
             "success": True,

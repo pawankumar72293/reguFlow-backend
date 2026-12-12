@@ -296,6 +296,14 @@ def ai_suggest_mapping(
             "suggestion": result,
         }
 
+    except GeminiRateLimitError as error:
+        headers = (
+            {"Retry-After": str(error.retry_after_seconds)}
+            if error.retry_after_seconds
+            else None
+        )
+        raise HTTPException(429, str(error), headers=headers)
+
     except ValueError as error:
         raise HTTPException(400, str(error))
 
@@ -341,6 +349,14 @@ def save_ai_mapping_suggestion(
             "review_status": mapping.review_status,
             "confidence_score": mapping.confidence_score,
         }
+
+    except GeminiRateLimitError as error:
+        headers = (
+            {"Retry-After": str(error.retry_after_seconds)}
+            if error.retry_after_seconds
+            else None
+        )
+        raise HTTPException(429, str(error), headers=headers)
 
     except ValueError as error:
         raise HTTPException(400, str(error))

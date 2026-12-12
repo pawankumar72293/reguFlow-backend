@@ -13,6 +13,7 @@ from app.repositories.organization_repository import OrganizationRepository
 from app.repositories.obligation_repository import ObligationRepository
 from app.repositories.control_repository import ControlRepository
 from app.repositories.gap_repository import GapRepository
+from app.services.gemini_service import GeminiRateLimitError
 from app.services.gap_detection_service import GapDetectionService
 
 router = APIRouter(
@@ -243,6 +244,14 @@ def detect_gaps(
         )
 
         return result
+
+    except GeminiRateLimitError as error:
+        headers = (
+            {"Retry-After": str(error.retry_after_seconds)}
+            if error.retry_after_seconds
+            else None
+        )
+        raise HTTPException(429, str(error), headers=headers)
 
     except ValueError as error:
         raise HTTPException(400, str(error))

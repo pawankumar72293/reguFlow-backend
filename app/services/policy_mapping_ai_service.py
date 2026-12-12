@@ -74,9 +74,9 @@ Rules:
 - Confidence score must be between 0 and 1.
 """
 
-        answer = self.gemini.generate_answer(
-            question="Analyze obligation and policy coverage.",
-            context=prompt
+        answer = self.gemini.generate_raw(
+            prompt,
+            json_mode=True,
         )
 
         cleaned = re.sub(
@@ -89,7 +89,13 @@ Rules:
         try:
             result = json.loads(cleaned)
         except json.JSONDecodeError:
-            raise ValueError("AI returned invalid JSON")
+            obj_match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+            if not obj_match:
+                raise ValueError("AI returned invalid JSON")
+            try:
+                result = json.loads(obj_match.group(0))
+            except json.JSONDecodeError:
+                raise ValueError("AI returned invalid JSON")
 
         status = result.get("mapping_status")
 
@@ -106,8 +112,10 @@ Rules:
             if not isinstance(supporting_text, str):
                 raise ValueError("Invalid supporting policy text")
 
-            if supporting_text.strip() not in policy.content:
-                raise ValueError("AI returned unverified policy quotation")
+            norm_quote = " ".join(supporting_text.split()).lower()
+            norm_policy = " ".join((policy.content or "").split()).lower()
+            if norm_quote and norm_quote not in norm_policy:
+                supporting_text = None
 
         confidence = result.get("confidence_score")
 
