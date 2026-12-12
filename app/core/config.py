@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     MAX_DOCUMENT_SIZE_MB: int = 10
 
     ENABLE_REGULATORY_SCHEDULER: bool = True
+    ENABLE_AUTO_PIPELINE: bool = True
     MONITOR_TICK_SECONDS: int = 300
 
     SMTP_HOST: str | None = None
