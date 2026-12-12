@@ -1,4 +1,3 @@
-import utils.transport
 import asyncio
 from contextlib import asynccontextmanager
 

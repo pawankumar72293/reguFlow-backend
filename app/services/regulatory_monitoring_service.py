@@ -344,6 +344,7 @@ class RegulatoryMonitoringService:
         updated_count = 0
         unchanged_count = 0
         manual_review_count = 0
+        changed_doc_ids: list[int] = []
 
         for item in discovered_items[:max_items]:
             try:
@@ -357,8 +358,12 @@ class RegulatoryMonitoringService:
                 )
                 if outcome["status"] == "created":
                     new_count += 1
+                    if outcome.get("document_id"):
+                        changed_doc_ids.append(int(outcome["document_id"]))
                 elif outcome["status"] == "updated":
                     updated_count += 1
+                    if outcome.get("document_id"):
+                        changed_doc_ids.append(int(outcome["document_id"]))
                 else:
                     unchanged_count += 1
 
@@ -366,6 +371,22 @@ class RegulatoryMonitoringService:
                     manual_review_count += 1
             except Exception as err:
                 errors.append(f"{item.get('url')}: {err}")
+
+        auto_pipeline_runs = 0
+        if getattr(settings, "ENABLE_AUTO_PIPELINE", True) and changed_doc_ids:
+            from app.services.auto_pipeline_service import AutoPipelineService
+
+            auto_service = AutoPipelineService(self.db)
+            for doc_id in changed_doc_ids[:2]:
+                try:
+                    auto_service.run(
+                        organization_id=source.organization_id,
+                        user_id=source.created_by,
+                        regulatory_document_id=doc_id,
+                    )
+                    auto_pipeline_runs += 1
+                except Exception as err:
+                    errors.append(f"Auto-Pipeline doc #{doc_id}: {err}")
 
         interval_hours = max(1, int(source.check_interval_hours or 6))
         self.source_repo.update(
@@ -387,6 +408,7 @@ class RegulatoryMonitoringService:
             "updated_count": updated_count,
             "unchanged_count": unchanged_count,
             "manual_review_count": manual_review_count,
+            "auto_pipeline_runs": auto_pipeline_runs,
             "errors": errors,
         }
 

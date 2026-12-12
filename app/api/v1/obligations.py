@@ -26,6 +26,7 @@ from app.repositories.regulatory_document_repository import (
 )
 from app.repositories.obligation_repository import ObligationRepository
 
+from app.services.auto_pipeline_service import AutoPipelineService
 from app.services.gemini_service import GeminiRateLimitError
 from app.services.obligation_extraction_service import (
     ObligationExtractionService,
@@ -41,6 +42,12 @@ router = APIRouter(
 class ObligationReviewRequest(BaseModel):
     review_status: str
     review_comment: str | None = None
+
+
+class AutoPipelineRequest(BaseModel):
+    organization_id: int
+    document_id: int | None = None
+    regulatory_document_id: int | None = None
 
 
 def _verify_org(db: Session, organization_id: int, user_id: int):
@@ -144,6 +151,32 @@ def extract_regulatory_obligations(
         )
         raise HTTPException(429, str(error), headers=headers)
 
+    except ValueError as error:
+        raise HTTPException(400, str(error))
+
+
+@router.post("/auto-pipeline")
+def run_auto_pipeline(
+    data: AutoPipelineRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _verify_org(db, data.organization_id, current_user.id)
+
+    try:
+        return AutoPipelineService(db).run(
+            organization_id=data.organization_id,
+            user_id=current_user.id,
+            document_id=data.document_id,
+            regulatory_document_id=data.regulatory_document_id,
+        )
+    except GeminiRateLimitError as error:
+        headers = (
+            {"Retry-After": str(error.retry_after_seconds)}
+            if error.retry_after_seconds
+            else None
+        )
+        raise HTTPException(429, str(error), headers=headers)
     except ValueError as error:
         raise HTTPException(400, str(error))
 
